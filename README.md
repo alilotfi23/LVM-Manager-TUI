@@ -26,7 +26,7 @@ lvm-tui/
     │   └── testutil_test.go   — shared fake-PATH-binary test helper
     └── ui/                    — tview layout, panels, forms, key bindings
         ├── app.go             — ui.New() / (*App).Run(); everything you saw rendered
-        └── app_test.go        — tests for the non-widget logic (job/log tracking, selection)
+        └── app_test.go        — tests for job/log tracking, selection, and keyboard focus
 ```
 
 **Why this layout, and what depends on what:**
@@ -65,6 +65,14 @@ sudo ./lvmtui
 Running it without root will very likely fail to read anything (you'll see the error in the
 header/status panel and Logs) — LVM commands need root even for read-only queries in most setups.
 
+## Keyboard navigation
+
+- **Tab / Shift+Tab** — move forward / backward through Navigation, Volume Groups,
+  Physical Volumes, Logical Volumes, Jobs, and Logs. The cycle wraps at either end.
+- **↑/↓** — move within the focused table or list, or scroll the focused panel.
+- The footer shows the active panel. Forms and confirmation dialogs retain their own
+  keyboard navigation, and closing a dialog restores the previous focus.
+
 ## What's real here
 
 - **Volume Groups / Physical Volumes / Logical Volumes panels** — populated by parsing
@@ -97,7 +105,7 @@ go test -race ./...    # with the race detector (relevant since actions run in a
 go test -cover ./...   # coverage summary
 ```
 
-32 tests across the three packages, all passing, no `go vet` issues, clean under `-race`.
+Tests cover the three internal packages, including the keyboard focus regression tests.
 
 **How the tests work without a real LVM system:** `internal/lvm` shells out to real binaries
 (`vgs`, `pvs`, `lvs`, `lsblk`, `lvcreate`, ...). The tests never touch your real system — each test
@@ -109,13 +117,12 @@ prepends a temp directory of fake executable scripts onto `PATH` (see `testutil_
   test asserts the *exact* flags/arguments (e.g. `CreateLV` really invokes
   `lvcreate -y -n <name> -L <size> <vg>`) without ever running a real mutating command.
 - `model_test.go` / `ui/app_test.go` cover pure logic: byte formatting, VG status derivation,
-  job history, log buffer, and current-selection helpers — no fake binaries needed, and no tview
-  widgets constructed.
+  job history, log buffer, and current-selection helpers — no fake binaries needed.
+  The UI tests also construct tview widgets and exercise navigation without a real LVM system.
 
-`ui/app.go`'s widget-building code (the actual `tview.Flex`/`tview.Table` layout) isn't unit
-tested — that's better suited to manual/visual testing than assertions — but everything it calls
-into that isn't pure widget plumbing (`currentVG`, `addJob`, data prep before `SetText`, etc.) is
-tested where it's decoupled from rendering.
+The UI regression tests cover Tab and Shift+Tab, wraparound, active-panel labels, arrow-key
+pass-through, and modal focus handling. Terminal-specific rendering still benefits from manual
+visual testing.
 
 One real bug this test suite caught and fixed: `CapacityBar` capped the rendered bar width for
 percentages over 100%, but printed the raw (uncapped) percentage text — e.g. `150.0%` instead of

@@ -1,7 +1,11 @@
 package ui
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 
 	"lvmtui/internal/model"
 )
@@ -102,5 +106,130 @@ func TestJobHistoryCapsAt50(t *testing.T) {
 	}
 	if len(a.jobs) != 50 {
 		t.Errorf("len(a.jobs) = %d, want capped at 50", len(a.jobs))
+	}
+}
+
+// Build the real widgets without calling Run, which queries the host's LVM.
+func newNavigationTestApp(t *testing.T, vgs []model.VolumeGroup) *App {
+	t.Helper()
+	a := New()
+	a.vgs = vgs
+	root := a.buildLayout()
+	a.pages = tview.NewPages().AddPage("main", root, true, true)
+	a.app.SetRoot(a.pages, true).SetInputCapture(a.globalKeys).SetFocus(a.vgTable)
+	return a
+}
+
+func TestPanelNavigation(t *testing.T) {
+	a := newNavigationTestApp(t, nil)
+	assertFocus := func(want tview.Primitive, label string) {
+		t.Helper()
+		if got := a.app.GetFocus(); got != want {
+			t.Fatalf("focus = %T (%p), want %T (%p)", got, got, want, want)
+		}
+		if !strings.Contains(a.footerView.GetText(true), "Focus: "+label) {
+			t.Errorf("footer does not identify focused panel %q", label)
+		}
+	}
+	press := func(key tcell.Key, mod tcell.ModMask) {
+		t.Helper()
+		if got := a.globalKeys(tcell.NewEventKey(key, 0, mod)); got != nil {
+			t.Fatalf("focus key %v was not consumed", key)
+		}
+	}
+	assertFocus(a.vgTable, "Volume Groups")
+	for _, next := range []struct {
+		widget tview.Primitive
+		label  string
+	}{
+		{a.pvTable, "Physical Volumes"},
+		{a.lvTable, "Logical Volumes"},
+		{a.jobsView, "Jobs"},
+		{a.logsView, "Logs"},
+		{a.navList, "Navigation"},
+		{a.vgTable, "Volume Groups"},
+	} {
+		press(tcell.KeyTab, tcell.ModNone)
+		assertFocus(next.widget, next.label)
+	}
+	for _, previous := range []struct {
+		widget tview.Primitive
+		label  string
+	}{
+		{a.navList, "Navigation"},
+		{a.logsView, "Logs"},
+		{a.jobsView, "Jobs"},
+		{a.lvTable, "Logical Volumes"},
+		{a.pvTable, "Physical Volumes"},
+		{a.vgTable, "Volume Groups"},
+	} {
+		press(tcell.KeyBacktab, tcell.ModShift)
+		assertFocus(previous.widget, previous.label)
+	}
+
+	// Mouse focus can change independently of the keyboard cycle.
+	a.app.SetFocus(a.lvTable)
+	press(tcell.KeyTab, tcell.ModNone)
+	assertFocus(a.jobsView, "Jobs")
+	// Some terminals report Shift+Tab as Tab with a Shift modifier.
+	press(tcell.KeyTab, tcell.ModShift)
+	assertFocus(a.lvTable, "Logical Volumes")
+
+	// A read-only widget is outside the cycle; Tab must recover gracefully.
+	a.app.SetFocus(a.summaryView)
+	press(tcell.KeyTab, tcell.ModNone)
+	assertFocus(a.navList, "Navigation")
+	a.app.SetFocus(a.summaryView)
+	press(tcell.KeyBacktab, tcell.ModShift)
+	assertFocus(a.logsView, "Logs")
+}
+
+func TestPanelNavigationPreservesArrowKeys(t *testing.T) {
+	a := newNavigationTestApp(t, []model.VolumeGroup{
+		{Name: "vg_test", LVs: []model.LogicalVolume{{Name: "first"}, {Name: "second"}}},
+	})
+	a.app.SetFocus(a.lvTable)
+	key := tcell.NewEventKey(tcell.KeyDown, 0, tcell.ModNone)
+	if got := a.globalKeys(key); got != key {
+		t.Fatal("arrow key should be passed through to the focused widget")
+	}
+	a.pages.InputHandler()(key, func(p tview.Primitive) { a.app.SetFocus(p) })
+	if lv, ok := a.currentLV(); !ok || lv.Name != "second" {
+		t.Fatalf("arrow key selected %v, want the second logical volume", lv)
+	}
+}
+
+func TestPanelNavigationDoesNotInterceptModalKeys(t *testing.T) {
+	a := newNavigationTestApp(t, nil)
+	a.app.SetFocus(a.lvTable)
+	form := tview.NewForm().AddInputField("Name", "", 10, nil, nil).AddInputField("Size", "", 10, nil, nil)
+	a.showModal(form, 30, 7)
+	for _, key := range []*tcell.EventKey{
+		tcell.NewEventKey(tcell.KeyTab, 0, tcell.ModNone),
+		tcell.NewEventKey(tcell.KeyBacktab, 0, tcell.ModShift),
+		tcell.NewEventKey(tcell.KeyRune, 'n', tcell.ModNone),
+	} {
+		if got := a.globalKeys(key); got != key {
+			t.Fatalf("modal input %v should be passed through unchanged", key.Key())
+		}
+	}
+	// Deliver Tab to the real form to verify that fields can still be traversed.
+	tab := tcell.NewEventKey(tcell.KeyTab, 0, tcell.ModNone)
+	a.pages.InputHandler()(a.globalKeys(tab), func(p tview.Primitive) { a.app.SetFocus(p) })
+	if item, _ := form.GetFocusedItemIndex(); item != 1 {
+		t.Errorf("Tab focused form item %d, want the second input field", item)
+	}
+	if name, _ := a.pages.GetFrontPage(); name != "modal" {
+		t.Fatalf("front page = %q, want modal", name)
+	}
+	a.closeModal()
+	if got := a.app.GetFocus(); got != a.lvTable {
+		t.Errorf("closing the modal restored %T, want logical volumes", got)
+	}
+	// Help and confirmation dialogs use the same return-focus path.
+	a.showHelp()
+	a.closeModal()
+	if got := a.app.GetFocus(); got != a.lvTable {
+		t.Error("closing help should restore the previously focused panel")
 	}
 }

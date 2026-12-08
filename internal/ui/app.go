@@ -40,18 +40,20 @@ type App struct {
 
 	loadErr error
 
-	vgTable      *tview.Table
-	detailsView  *tview.TextView
-	detailsFrame *tview.Flex
-	pvTable      *tview.Table
-	lvTable      *tview.Table
-	navList      *tview.List
-	statusView   *tview.TextView
-	summaryView  *tview.TextView
-	jobsView     *tview.List
-	logsView     *tview.TextView
-	metaView     *tview.TextView
-	headerView   *tview.TextView
+	vgTable          *tview.Table
+	detailsView      *tview.TextView
+	detailsFrame     *tview.Flex
+	pvTable          *tview.Table
+	lvTable          *tview.Table
+	navList          *tview.List
+	statusView       *tview.TextView
+	summaryView      *tview.TextView
+	jobsView         *tview.List
+	logsView         *tview.TextView
+	metaView         *tview.TextView
+	headerView       *tview.TextView
+	footerView       *tview.TextView
+	modalReturnFocus tview.Primitive
 }
 
 // New creates an App ready to Run.
@@ -160,7 +162,12 @@ func (a *App) buildLayout() tview.Primitive {
 	root := tview.NewFlex().SetDirection(tview.FlexRow)
 	root.AddItem(a.buildHeader(), 3, 0, false)
 	root.AddItem(a.buildBody(), 0, 1, true)
-	root.AddItem(a.buildFooter(), 1, 0, false)
+	root.AddItem(a.buildFooter(), 2, 0, false)
+	for _, panel := range a.focusPanels() {
+		label := panel.label
+		panel.widget.SetFocusFunc(func() { a.refreshFooter(label) })
+		panel.widget.SetBlurFunc(func() { a.refreshFooter("—") })
+	}
 	return root
 }
 
@@ -194,11 +201,16 @@ func (a *App) refreshHeader() {
 // ---------- FOOTER ----------
 
 func (a *App) buildFooter() tview.Primitive {
-	tv := tview.NewTextView().SetDynamicColors(true)
+	a.footerView = tview.NewTextView().SetDynamicColors(true).SetWrap(false)
+	a.refreshFooter("—")
+	return a.footerView
+}
+
+func (a *App) refreshFooter(focus string) {
 	hints := [][2]string{
-		{"↑/↓", "Move"}, {"Tab", "Switch panel"}, {"Enter", "Select"}, {"r", "Refresh"},
+		{"Enter", "Select"}, {"r", "Refresh"},
 		{"n", "New LV"}, {"e", "Extend LV"}, {"s", "Snapshot"}, {"x", "Remove LV"},
-		{"X", "Remove VG"}, {"q", "Quit"}, {"?", "Help"},
+		{"X", "Remove VG"}, {"q", "Quit"},
 	}
 	s := ""
 	for i, h := range hints {
@@ -207,8 +219,8 @@ func (a *App) buildFooter() tview.Primitive {
 		}
 		s += fmt.Sprintf("%s%s%s %s", colorGreen, h[0], colorReset, h[1])
 	}
-	tv.SetText(s)
-	return tv
+	a.footerView.SetText(fmt.Sprintf("%sFocus: %s%s   %sTab/Shift+Tab%s Switch panel   %s↑/↓%s Move   %s?%s Help\n%s",
+		colorAccent, focus, colorReset, colorGreen, colorReset, colorGreen, colorReset, colorGreen, colorReset, s))
 }
 
 // ---------- BODY ----------
@@ -600,10 +612,62 @@ func (a *App) refreshAllViews() {
 
 // ---------- GLOBAL KEYS ----------
 
+// A focusable panel can update the footer when focus changes, including via mouse.
+type focusPanel struct {
+	label  string
+	widget interface {
+		tview.Primitive
+		SetFocusFunc(func()) *tview.Box
+		SetBlurFunc(func()) *tview.Box
+	}
+}
+
+func (a *App) focusPanels() []focusPanel {
+	return []focusPanel{
+		{"Navigation", a.navList},
+		{"Volume Groups", a.vgTable},
+		{"Physical Volumes", a.pvTable},
+		{"Logical Volumes", a.lvTable},
+		{"Jobs", a.jobsView},
+		{"Logs", a.logsView},
+	}
+}
+
+// cycleFocus uses the actual tview focus so mouse selection and keyboard
+// navigation remain in sync. The cycle wraps in either direction.
+func (a *App) cycleFocus(reverse bool) {
+	panels := a.focusPanels()
+	current := a.app.GetFocus()
+	for i, panel := range panels {
+		if panel.widget == current {
+			next := (i + 1) % len(panels)
+			if reverse {
+				next = (i - 1 + len(panels)) % len(panels)
+			}
+			a.app.SetFocus(panels[next].widget)
+			return
+		}
+	}
+	// A click on a read-only panel can put focus outside the cycle.
+	if reverse {
+		a.app.SetFocus(panels[len(panels)-1].widget)
+	} else {
+		a.app.SetFocus(panels[0].widget)
+	}
+}
+
 func (a *App) globalKeys(event *tcell.EventKey) *tcell.EventKey {
 	// Let modals (forms) handle their own input; only intercept on the main page.
 	if name, _ := a.pages.GetFrontPage(); name != "main" {
 		return event
+	}
+	switch event.Key() {
+	case tcell.KeyTab:
+		a.cycleFocus(event.Modifiers()&tcell.ModShift != 0)
+		return nil
+	case tcell.KeyBacktab:
+		a.cycleFocus(true)
+		return nil
 	}
 	switch event.Rune() {
 	case 'q':
@@ -649,9 +713,20 @@ func (a *App) doCheckVG() {
 
 // ---------- MODALS ----------
 
+func (a *App) openModal(page, focus tview.Primitive) {
+	a.modalReturnFocus = a.app.GetFocus()
+	a.pages.AddPage("modal", page, true, true)
+	a.app.SetFocus(focus)
+}
+
 func (a *App) closeModal() {
 	a.pages.RemovePage("modal")
-	a.app.SetFocus(a.vgTable)
+	focus := a.modalReturnFocus
+	if focus == nil {
+		focus = a.vgTable
+	}
+	a.modalReturnFocus = nil
+	a.app.SetFocus(focus)
 }
 
 func (a *App) showModal(p tview.Primitive, width, height int) {
@@ -662,17 +737,15 @@ func (a *App) showModal(p tview.Primitive, width, height int) {
 			AddItem(p, height, 0, true).
 			AddItem(nil, 0, 1, false), width, 0, true).
 		AddItem(nil, 0, 1, false)
-	a.pages.AddPage("modal", modal, true, true)
-	a.app.SetFocus(p)
+	a.openModal(modal, p)
 }
 
 func (a *App) showHelp() {
 	modal := tview.NewModal().
-		SetText("LVM Manager TUI\n\nn: Create LV   e: Extend LV   s: Snapshot LV\nx: Remove LV   X: Remove VG   c: Check VG\nr: Refresh (re-reads real vgs/pvs/lvs)   q: Quit\n\n↑/↓ move within a panel, Tab switches focus.\n\nActions run real lvm2 commands and require root.").
+		SetText("LVM Manager TUI\n\nn: Create LV   e: Extend LV   s: Snapshot LV\nx: Remove LV   X: Remove VG   c: Check VG\nr: Refresh (re-reads real vgs/pvs/lvs)   q: Quit\n\n↑/↓ move within a panel. Tab switches focus to the next panel;\nShift+Tab switches to the previous panel.\n\nActions run real lvm2 commands and require root.").
 		AddButtons([]string{"Close"}).
 		SetDoneFunc(func(i int, l string) { a.closeModal() })
-	a.pages.AddPage("modal", modal, true, true)
-	a.app.SetFocus(modal)
+	a.openModal(modal, modal)
 }
 
 func (a *App) showConfirm(text string, onConfirm func()) {
@@ -685,8 +758,7 @@ func (a *App) showConfirm(text string, onConfirm func()) {
 				onConfirm()
 			}
 		})
-	a.pages.AddPage("modal", modal, true, true)
-	a.app.SetFocus(modal)
+	a.openModal(modal, modal)
 }
 
 func (a *App) showCreateLVForm() {
