@@ -65,6 +65,24 @@ sudo ./lvmtui
 Running it without root will very likely fail to read anything (you'll see the error in the
 header/status panel and Logs) — LVM commands need root even for read-only queries in most setups.
 
+## Releases and GitHub Packages
+
+The release workflow verifies the Go tests and builds the Linux amd64 binary.
+Versioned binaries are available from the repository's [Releases](https://github.com/alilotfi23/LVM-Manager-TUI/releases).
+The same binary and its LVM utilities are also packaged as an OCI image in
+[GitHub Packages](https://github.com/alilotfi23/LVM-Manager-TUI/pkgs/container/lvm-manager-tui):
+
+```bash
+docker pull ghcr.io/alilotfi23/lvm-manager-tui:latest
+```
+
+Each successful main-branch publish has a `latest` tag and a commit-specific
+`sha-<commit>` tag; semantic releases also get a version tag such as `v1.0.0`.
+The native executable is recommended for managing host LVM. A container does not
+automatically have access to the host's devices, and granting such access can
+allow destructive changes to real disks. The package smoke test does not mount
+or modify host devices.
+
 ## Keyboard navigation
 
 - **Tab / Shift+Tab** — move forward / backward through Navigation, Volume Groups,
