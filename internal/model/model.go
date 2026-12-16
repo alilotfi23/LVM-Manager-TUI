@@ -90,15 +90,15 @@ type LogEntry struct {
 	Msg   string
 }
 
-// HumanBytes formats a byte count as a human-readable size string (GB/TB/MB).
+// HumanBytes formats a byte count as a human-readable size string (GiB/TiB/MiB).
 func HumanBytes(b float64) string {
 	switch {
 	case b >= 1<<40:
-		return fmt.Sprintf("%.2f TB", b/(1<<40))
+		return fmt.Sprintf("%.2f TiB", b/(1<<40))
 	case b >= 1<<30:
-		return fmt.Sprintf("%.2f GB", b/(1<<30))
+		return fmt.Sprintf("%.2f GiB", b/(1<<30))
 	case b >= 1<<20:
-		return fmt.Sprintf("%.2f MB", b/(1<<20))
+		return fmt.Sprintf("%.2f MiB", b/(1<<20))
 	default:
 		return fmt.Sprintf("%.0f B", b)
 	}
