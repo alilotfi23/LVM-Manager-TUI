@@ -1,3 +1,10 @@
+## [1.2.4](https://github.com/alilotfi23/LVM-Manager-TUI/compare/v1.2.3...v1.2.4) (2026-12-16)
+
+
+### Bug Fixes
+
+* synchronize navigation and volume metadata ([0b3a032](https://github.com/alilotfi23/LVM-Manager-TUI/commit/0b3a032bbad5f578314f15146b7d5c535c0caa92))
+
 ## [1.2.3](https://github.com/alilotfi23/LVM-Manager-TUI/compare/v1.2.2...v1.2.3) (2026-12-16)
 
 
