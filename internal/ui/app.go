@@ -278,7 +278,6 @@ func (a *App) buildLeftSidebar() tview.Primitive {
 		panels := []tview.Primitive{a.vgTable, a.vgTable, a.lvTable, a.pvTable, a.jobsView, a.logsView}
 		if index >= 0 && index < len(panels) {
 			a.app.SetFocus(panels[index])
-			a.refreshDetails()
 		}
 	})
 	nav.SetCurrentItem(1)
@@ -440,7 +439,7 @@ func (a *App) buildRightMiddleColumn() tview.Primitive {
 	pvTable.SetSelectedStyle(tcell.StyleDefault.Background(tcell.ColorDarkCyan).Foreground(tcell.ColorWhite))
 	a.pvTable = pvTable
 	pvTable.SetSelectionChangedFunc(func(row, col int) {
-		if a.app.GetFocus() == pvTable { a.showPVDetails(row) }
+		a.showPVDetails(row)
 	})
 	pvTable.SetSelectedFunc(func(row, col int) { a.showPVDetails(row) })
 	detailsCol.AddItem(pvTable, 4, 0, false)
@@ -452,7 +451,7 @@ func (a *App) buildRightMiddleColumn() tview.Primitive {
 	lvTable.SetSelectionChangedFunc(func(row, col int) {
 		if row-1 >= 0 {
 			a.lvIdx = row - 1
-			if a.app.GetFocus() == lvTable { a.showLVDetails() }
+			a.showLVDetails()
 		}
 	})
 	lvTable.SetSelectedFunc(func(row, col int) { a.showLVDetails() })
@@ -671,7 +670,6 @@ func (a *App) cycleFocus(reverse bool) {
 				next = (i - 1 + len(panels)) % len(panels)
 			}
 			a.app.SetFocus(panels[next].widget)
-			a.refreshDetails()
 			return
 		}
 	}
@@ -989,7 +987,7 @@ func (a *App) highlightPanel(widget tview.Primitive, label string) {
 	a.syncFocus(widget)
 	if widget == a.lvTable { a.showLVDetails() }
 	if widget == a.pvTable { row, _ := a.pvTable.GetSelection(); a.showPVDetails(row) }
-	if widget == a.vgTable { a.refreshDetails() }
+	
 	a.updateActions(label)
 }
 
