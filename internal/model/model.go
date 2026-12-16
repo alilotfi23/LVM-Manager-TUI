@@ -122,13 +122,11 @@ func CapacityBar(percent float64, width int) string {
 		filled = 0
 	}
 	bar := ""
+	color := "[#5fff87]"
+	if displayPct >= 90 { color = "[#ff5f5f]" } else if displayPct >= 75 { color = "[#ffd75f]" }
 	for i := 0; i < width; i++ {
 		if i < filled {
-			if i < filled/2 {
-				bar += "[#ff5f5f]█[-]"
-			} else {
-				bar += "[#af5fff]█[-]"
-			}
+			bar += color + "█[-]"
 		} else {
 			bar += "[#2a2f3a]█[-]"
 		}
