@@ -39,6 +39,8 @@ type App struct {
 	lvIdx int
 
 	loadErr error
+	busy bool
+	readOnly bool
 
 	vgTable          *tview.Table
 	detailsView      *tview.TextView
@@ -58,7 +60,7 @@ type App struct {
 
 // New creates an App ready to Run.
 func New() *App {
-	return &App{app: tview.NewApplication()}
+	return &App{app: tview.NewApplication(), readOnly: os.Getenv("LVMTUI_READ_ONLY") == "1"}
 }
 
 // Run loads real LVM state, builds the layout, and starts the event loop.
@@ -125,11 +127,18 @@ func (a *App) finishJob(idx int, ok bool, output string) {
 // runAction executes an LVM-mutating action in the background, tracks it as
 // a Job, logs the result, and reloads real data afterward.
 func (a *App) runAction(name string, fn func() (string, error)) {
+	if a.readOnly || !lvm.IsRoot() || a.loadErr != nil || a.busy {
+		a.log("ERROR", "Action blocked: read-only, insufficient privileges, stale state or another job running")
+		a.reloadLogs()
+		return
+	}
+	a.busy = true
 	idx := a.addJob(name)
 	a.refreshJobsView()
 	go func() {
 		out, err := fn()
 		a.app.QueueUpdateDraw(func() {
+			a.busy = false
 			ok := err == nil
 			a.finishJob(idx, ok, out)
 			if ok {
@@ -188,7 +197,9 @@ func (a *App) refreshHeader() {
 		user = os.Getenv("USERNAME")
 	}
 	rootBadge := fmt.Sprintf("%s● Root%s", colorGreen, colorReset)
-	if !lvm.IsRoot() {
+	if a.readOnly {
+		rootBadge = "READ ONLY"
+	} else if !lvm.IsRoot() {
 		rootBadge = fmt.Sprintf("%s● Not root (read-only likely)%s", colorYellow, colorReset)
 	}
 	left := fmt.Sprintf("%s☰ LVM Manager%s  [::d]|[::-]  Host: [::b]%s%s", colorAccent, colorReset, host, colorReset)
@@ -259,7 +270,7 @@ func (a *App) buildLeftSidebar() tview.Primitive {
 		panels := []tview.Primitive{a.vgTable, a.vgTable, a.lvTable, a.pvTable, a.jobsView, a.logsView}
 		if index >= 0 && index < len(panels) {
 			a.app.SetFocus(panels[index])
-			if index == 0 || index == 1 { a.refreshDetails() }
+			a.refreshDetails()
 		}
 	})
 	nav.SetCurrentItem(1)
@@ -687,13 +698,23 @@ func (a *App) globalKeys(event *tcell.EventKey) *tcell.EventKey {
 	}
 	switch event.Rune() {
 	case 'q':
+		if a.busy { return nil }
 		a.app.Stop()
 		return nil
 	case 'r':
-		a.reload(false)
+		if !a.busy { a.reload(false) }
 		return nil
 	case '?':
 		a.showHelp()
+		return nil
+	case 'P':
+		a.showStorageForm("pv")
+		return nil
+	case 'G':
+		a.showStorageForm("vg")
+		return nil
+	case 'A':
+		a.showStorageForm("extend")
 		return nil
 	case 't':
 		a.showThinForm(false)
@@ -764,7 +785,7 @@ func (a *App) showModal(p tview.Primitive, width, height int) {
 
 func (a *App) showHelp() {
 	modal := tview.NewModal().
-		SetText("LVM Manager TUI\n\nn: Create LV   e: Extend LV   s: Snapshot LV\nT: Create thin pool   t: Create thin LV\nx: Remove LV   X: Remove VG   c: Check VG\nr: Refresh (re-reads real vgs/pvs/lvs)   q: Quit\n\n↑/↓ move within a panel. Tab switches focus to the next panel;\nShift+Tab switches to the previous panel.\n\nActions run real lvm2 commands and require root.").
+		SetText("LVM Manager TUI\n\nn: Create LV   e: Extend LV   s: Snapshot LV\nT: Create thin pool   t: Create thin LV\nP: Initialize PV   G: Create VG   A: Extend VG\nx: Remove LV   X: Remove VG   c: Check VG\nr: Refresh (re-reads real vgs/pvs/lvs)   q: Quit\n\n↑/↓ move within a panel. Tab switches focus to the next panel;\nShift+Tab switches to the previous panel.\n\nActions run real lvm2 commands and require root.").
 		AddButtons([]string{"Close"}).
 		SetDoneFunc(func(i int, l string) { a.closeModal() })
 	a.openModal(modal, modal)
@@ -822,6 +843,7 @@ func (a *App) showExtendLVForm() {
 			return
 		}
 		a.runAction(fmt.Sprintf("lvextend -r -L +%s %s", size, lv.Path), func() (string, error) {
+			if lv.SegmentType == "thin-pool" { return lvm.ExtendPool(lv.VGName, lv.Name, size) }
 			return lvm.ExtendLV(lv.Path, size)
 		})
 	})
@@ -924,4 +946,24 @@ func (a *App) showThinForm(createPool bool) {
 	form.AddButton("Cancel", func() { a.closeModal() })
 	form.SetBorder(true).SetTitle(" Thin provisioning ")
 	a.showModal(form, 65, 12)
+}
+
+func (a *App) showStorageForm(kind string) {
+	if a.readOnly || !lvm.IsRoot() || a.busy || a.loadErr != nil { return }
+	device, name, confirm := "", "", ""
+	if kind == "extend" { vg, ok := a.currentVG(); if !ok { return }; name = vg.Name }
+	form := tview.NewForm()
+	if kind == "vg" { form.AddInputField("VG name", name, 24, nil, func(v string) { name = v }) }
+	form.AddInputField("Device (/dev/...)", "", 32, nil, func(v string) { device = v })
+	form.AddInputField("Type device to confirm", "", 32, nil, func(v string) { confirm = v })
+	form.AddButton("Apply", func() {
+		a.closeModal()
+		if device == "" || confirm != device { a.log("ERROR", "Device confirmation mismatch"); a.reloadLogs(); return }
+		a.runAction("Storage "+kind+" "+device, func() (string, error) {
+			switch kind { case "pv": return lvm.CreatePV(device); case "vg": return lvm.CreateVG(name, device); default: return lvm.ExtendVG(name, device) }
+		})
+	})
+	form.AddButton("Cancel", func() { a.closeModal() })
+	form.SetBorder(true).SetTitle(" Storage management: "+kind+" (verify device!) ")
+	a.showModal(form, 72, 13)
 }
