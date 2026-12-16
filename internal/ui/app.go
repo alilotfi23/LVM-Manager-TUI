@@ -75,7 +75,6 @@ func (a *App) Run() error {
 	a.pages = tview.NewPages().AddPage("main", root, true, true)
 
 	a.app.SetInputCapture(a.globalKeys)
-	a.app.SetBeforeDrawFunc(func(screen tcell.Screen) bool { a.syncFocus(); return false })
 
 	initialFocus := tview.Primitive(a.vgTable)
 	return a.app.SetRoot(a.pages, true).EnableMouse(true).SetFocus(initialFocus).Run()
@@ -987,7 +986,7 @@ func (a *App) clearPanelHighlights() {
 }
 
 func (a *App) highlightPanel(widget tview.Primitive, label string) {
-	a.syncFocus()
+	a.syncFocus(widget)
 	if widget == a.lvTable { a.showLVDetails() }
 	if widget == a.pvTable { row, _ := a.pvTable.GetSelection(); a.showPVDetails(row) }
 	if widget == a.vgTable { a.refreshDetails() }
@@ -1012,10 +1011,9 @@ func (a *App) updateActions(label string) {
 	a.actionsView.SetText(actions + "\n\n[#5fd7ff]GENERAL[-]\nr  Refresh\n?  Help")
 }
 
-func (a *App) syncFocus() {
+func (a *App) syncFocus(focus tview.Primitive) {
 	if a.pages == nil || a.footerView == nil { return }
 	if name, _ := a.pages.GetFrontPage(); name != "main" { return }
-	focus := a.app.GetFocus()
 	a.clearPanelHighlights()
 	active := tcell.StyleDefault.Background(tcell.ColorDarkCyan).Foreground(tcell.ColorWhite)
 	inactive := tcell.StyleDefault.Background(tcell.ColorDarkSlateGray).Foreground(tcell.ColorSilver)
