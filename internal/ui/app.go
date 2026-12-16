@@ -695,6 +695,12 @@ func (a *App) globalKeys(event *tcell.EventKey) *tcell.EventKey {
 	case '?':
 		a.showHelp()
 		return nil
+	case 't':
+		a.showThinForm(false)
+		return nil
+	case 'T':
+		a.showThinForm(true)
+		return nil
 	case 'n':
 		a.showCreateLVForm()
 		return nil
@@ -758,7 +764,7 @@ func (a *App) showModal(p tview.Primitive, width, height int) {
 
 func (a *App) showHelp() {
 	modal := tview.NewModal().
-		SetText("LVM Manager TUI\n\nn: Create LV   e: Extend LV   s: Snapshot LV\nx: Remove LV   X: Remove VG   c: Check VG\nr: Refresh (re-reads real vgs/pvs/lvs)   q: Quit\n\n↑/↓ move within a panel. Tab switches focus to the next panel;\nShift+Tab switches to the previous panel.\n\nActions run real lvm2 commands and require root.").
+		SetText("LVM Manager TUI\n\nn: Create LV   e: Extend LV   s: Snapshot LV\nT: Create thin pool   t: Create thin LV\nx: Remove LV   X: Remove VG   c: Check VG\nr: Refresh (re-reads real vgs/pvs/lvs)   q: Quit\n\n↑/↓ move within a panel. Tab switches focus to the next panel;\nShift+Tab switches to the previous panel.\n\nActions run real lvm2 commands and require root.").
 		AddButtons([]string{"Close"}).
 		SetDoneFunc(func(i int, l string) { a.closeModal() })
 	a.openModal(modal, modal)
@@ -840,6 +846,7 @@ func (a *App) showSnapshotForm() {
 			return
 		}
 		a.runAction(fmt.Sprintf("lvcreate -s -n %s -L %s %s", name, size, lv.Path), func() (string, error) {
+			if lv.SegmentType == "thin" { return lvm.SnapshotThinLV(lv.Path, name) }
 			return lvm.SnapshotLV(lv.Path, name, size)
 		})
 	})
@@ -854,6 +861,7 @@ func (a *App) showRemoveLVConfirm() {
 		a.log("ERROR", "Remove LV: no logical volume selected")
 		return
 	}
+	if lv.MountPoint != "" || lv.Path == "" || lv.SegmentType == "thin-pool" { a.log("ERROR", "Refusing removal of mounted, unavailable or pool volume"); return }
 	a.showConfirm(fmt.Sprintf("Remove logical volume %s (%s)?\nThis destroys all data on it and cannot be undone.", lv.Name, lv.Path), func() {
 		a.runAction("lvremove "+lv.Path, func() (string, error) {
 			return lvm.RemoveLV(lv.Path)
@@ -866,6 +874,7 @@ func (a *App) showRemoveVGConfirm() {
 	if !ok {
 		return
 	}
+	if len(vg.LVs) != 0 { a.log("ERROR", "Remove VG requires an empty volume group"); return }
 	a.showConfirm(fmt.Sprintf("Remove volume group %s?\nThis removes ALL logical volumes in it and cannot be undone.", vg.Name), func() {
 		a.runAction("vgremove "+vg.Name, func() (string, error) {
 			return lvm.RemoveVG(vg.Name)
@@ -888,4 +897,31 @@ func (a *App) showPVDetails(row int) {
 	a.detailsFrame.SetTitle(" DETAILS: " + tview.Escape(pv.Name) + " ")
 	a.detailsView.SetText(tview.Escape(fmt.Sprintf("Physical volume: %s\nVG: %s\nSize: %s\nFree: %s\nStatus: %s", pv.Name, pv.VGName, model.HumanBytes(pv.SizeBytes), model.HumanBytes(pv.FreeBytes), pv.Status())))
 	a.metaView.SetText(tview.Escape(fmt.Sprintf("UUID: %s\nAttr: %s", pv.UUID, pv.Attr)))
+}
+
+func (a *App) showThinForm(createPool bool) {
+	vg, ok := a.currentVG()
+	if !ok || !lvm.IsRoot() { a.log("ERROR", "Select a VG and run as root"); return }
+	vgName := vg.Name
+	name, size, pool := "", "1G", ""
+	form := tview.NewForm()
+	if !createPool {
+		var pools []string
+		for _, lv := range vg.LVs { if lv.SegmentType == "thin-pool" { pools = append(pools, lv.Name) } }
+		if len(pools) == 0 { a.log("ERROR", "Create a thin pool first (T)"); return }
+		pool = pools[0]
+		form.AddDropDown("Thin pool", pools, 0, func(option string, _ int) { pool = option })
+	}
+	form.AddInputField("Name", name, 24, nil, func(v string) { name = v })
+	form.AddInputField("Size (e.g. 10G)", size, 24, nil, func(v string) { size = v })
+	form.AddButton("Create", func() {
+		a.closeModal()
+		a.runAction("Create thin storage "+name, func() (string, error) {
+			if createPool { return lvm.CreateThinPool(vgName, name, size) }
+			return lvm.CreateThinLV(vgName, pool, name, size)
+		})
+	})
+	form.AddButton("Cancel", func() { a.closeModal() })
+	form.SetBorder(true).SetTitle(" Thin provisioning ")
+	a.showModal(form, 65, 12)
 }
