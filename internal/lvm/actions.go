@@ -3,6 +3,7 @@ package lvm
 import (
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strings"
 )
 
@@ -75,4 +76,22 @@ func MovePV(pvName string, destPV string) (string, error) {
 // RescanVGs runs: vgscan
 func RescanVGs() (string, error) {
 	return runLVMCmd("vgscan")
+}
+
+var validName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$`)
+var validSize = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?[bBkKmMgGtTpPeE]$`)
+
+func CreateThinPool(vg, name, size string) (string, error) {
+	if !validName.MatchString(vg) || !validName.MatchString(name) || !validSize.MatchString(size) { return "", fmt.Errorf("invalid pool name or size") }
+	return runLVMCmd("lvcreate", "--type", "thin-pool", "-L", size, "-n", name, vg)
+}
+
+func CreateThinLV(vg, pool, name, size string) (string, error) {
+	if !validName.MatchString(vg) || !validName.MatchString(pool) || !validName.MatchString(name) || !validSize.MatchString(size) { return "", fmt.Errorf("invalid thin volume name or size") }
+	return runLVMCmd("lvcreate", "-V", size, "-T", vg+"/"+pool, "-n", name)
+}
+
+func SnapshotThinLV(path, name string) (string, error) {
+	if !strings.HasPrefix(path, "/dev/") || !validName.MatchString(name) { return "", fmt.Errorf("invalid snapshot target") }
+	return runLVMCmd("lvcreate", "-s", "-n", name, path)
 }
