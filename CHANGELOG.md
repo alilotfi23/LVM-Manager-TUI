@@ -1,3 +1,10 @@
+## [1.2.3](https://github.com/alilotfi23/LVM-Manager-TUI/compare/v1.2.2...v1.2.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* preserve volume selection when switching panels ([5c67f5f](https://github.com/alilotfi23/LVM-Manager-TUI/commit/5c67f5f71ee74e7bb63e88a4d366da26ef658650))
+
 ## [1.2.2](https://github.com/alilotfi23/LVM-Manager-TUI/compare/v1.2.1...v1.2.2) (2026-12-16)
 
 
