@@ -579,6 +579,8 @@ func (a *App) refreshDetails() {
 		a.lvTable.Select(a.lvIdx+1, 0)
 	}
 
+	a.detailsView.SetText(text)
+	a.detailsFrame.SetTitle(fmt.Sprintf(" DETAILS: %s ", vg.Name))
 	a.refreshMeta()
 	a.updateActions("")
 	if a.app.GetFocus() == a.lvTable { a.showLVDetails() }
@@ -908,7 +910,7 @@ func (a *App) showLVDetails() {
 	if !ok || a.metaView == nil { return }
 	a.detailsFrame.SetTitle(" DETAILS: " + tview.Escape(lv.Name) + " ")
 	a.updateActions("Logical Volumes")
-	field := func(label, value string) string { if value == "" { value = "—" }; return colorMuted + label + colorReset + "  " + tview.Escape(value) }
+	field := func(label, value string) string { if value == "" { value = "—" }; return colorMuted + fmt.Sprintf("%-15s", label) + colorReset + "  " + tview.Escape(value) }
 	lines := []string{field("Volume", lv.Name), field("VG", lv.VGName), field("Capacity", model.HumanBytes(lv.SizeBytes)), field("Filesystem", lv.FSType), field("Mount", lv.MountPoint), field("Path", lv.Path)}
 	if lv.FSType == "swap" { lines = append(lines, field("Usage", "Swap space (not filesystem usage)")) } else if lv.HasFSInfo && lv.FSSize > 0 {
 		lines = append(lines, field("FS used", model.HumanBytes(lv.FSUsed)+" / "+model.HumanBytes(lv.FSSize)), model.CapacityBar(100*lv.FSUsed/lv.FSSize, 24))
@@ -1032,6 +1034,11 @@ func (a *App) syncFocus(focus tview.Primitive) {
 		frame := a.frames[focus]
 		if focus == a.lvTable || focus == a.pvTable { frame = a.detailsFrame }
 		if frame != nil { frame.SetBorderColor(tcell.ColorAqua).SetTitleColor(tcell.ColorAqua) }
+		if a.navList != nil && focus != a.navList {
+			for i, widget := range []tview.Primitive{a.vgTable, a.lvTable, a.pvTable, a.jobsView, a.logsView} {
+				if focus == widget { a.navList.SetCurrentItem(i+1); break }
+			}
+		}
 		a.refreshFooter(panel.label)
 		return
 	}
