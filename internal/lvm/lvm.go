@@ -187,7 +187,12 @@ func LoadVolumeGroups() ([]model.VolumeGroup, error) {
 
 	fsInfo, fsErr := fsInfoByKName() // best-effort; ignore error, just skip enrichment
 
+	seenLV := make(map[string]bool)
 	for _, r := range lvRows {
+		key := r["lv_uuid"]
+		if key == "" { key = r["vg_name"] + "/" + r["lv_name"] }
+		if seenLV[key] { continue }
+		seenLV[key] = true
 		lv := model.LogicalVolume{
 			Name:      r["lv_name"],
 			VGName:    r["vg_name"],
