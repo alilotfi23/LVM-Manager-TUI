@@ -23,7 +23,7 @@ const (
 	colorMuted  = "[#6c7686]"
 	colorReset  = "[-]"
 	colorWhite  = "[#e6e6e6]"
-	borderColor = tcell.ColorSteelBlue
+	borderColor = tcell.ColorDarkSlateGray
 )
 
 // App owns the tview application, all widget references, and the in-memory
@@ -56,6 +56,8 @@ type App struct {
 	headerView       *tview.TextView
 	footerView       *tview.TextView
 	modalReturnFocus tview.Primitive
+	frames map[tview.Primitive]*tview.Flex
+	actionsView *tview.TextView
 }
 
 // New creates an App ready to Run.
@@ -156,14 +158,16 @@ func (a *App) runAction(name string, fn func() (string, error)) {
 	}()
 }
 
-func panelFrame(title string, primitive tview.Primitive) *tview.Flex {
+func (a *App) panelFrame(title string, primitive tview.Primitive) *tview.Flex {
 	box := tview.NewFlex().SetDirection(tview.FlexRow)
 	box.SetBorder(true).
 		SetTitle(fmt.Sprintf(" %s ", title)).
 		SetTitleAlign(tview.AlignLeft).
 		SetBorderColor(borderColor).
-		SetTitleColor(tcell.ColorAqua)
+		SetTitleColor(tcell.ColorSilver)
 	box.AddItem(primitive, 0, 1, true)
+	if a.frames == nil { a.frames = make(map[tview.Primitive]*tview.Flex) }
+	a.frames[primitive] = box
 	return box
 }
 
@@ -174,8 +178,9 @@ func (a *App) buildLayout() tview.Primitive {
 	root.AddItem(a.buildFooter(), 2, 0, false)
 	for _, panel := range a.focusPanels() {
 		label := panel.label
-		panel.widget.SetFocusFunc(func() { a.refreshFooter(label) })
-		panel.widget.SetBlurFunc(func() { a.refreshFooter("—") })
+		widget := panel.widget
+		panel.widget.SetFocusFunc(func() { a.refreshFooter(label); a.highlightPanel(widget, label) })
+		panel.widget.SetBlurFunc(func() { a.refreshFooter("—"); a.clearPanelHighlights() })
 	}
 	return root
 }
@@ -261,6 +266,7 @@ func (a *App) buildLeftSidebar() tview.Primitive {
 	nav := tview.NewList().ShowSecondaryText(false)
 	nav.SetMainTextColor(tcell.ColorWhite).
 		SetSelectedBackgroundColor(tcell.ColorDarkCyan).
+		SetSelectedTextColor(tcell.ColorWhite).
 		SetHighlightFullLine(true)
 	items := []string{"⌂  Dashboard", "▤  Volume Groups", "▥  Logical Volumes", "▦  Physical Volumes", "⚙  Jobs", "≡  Logs"}
 	for _, it := range items {
@@ -275,25 +281,19 @@ func (a *App) buildLeftSidebar() tview.Primitive {
 	})
 	nav.SetCurrentItem(1)
 	a.navList = nav
-	col.AddItem(panelFrame("NAVIGATION", nav), 9, 0, false)
+	col.AddItem(a.panelFrame("NAVIGATION", nav), 9, 0, false)
 
 	shortcuts := tview.NewTextView().SetDynamicColors(true)
-	shortcuts.SetText(fmt.Sprintf(
-		"%s+  %sCreate LV%s          n\n%s↗  %sExtend LV%s          e\n%s❄  %sSnapshot LV%s        s\n%s⌫  %sRemove LV%s          x\n%s⌫  %sRemove VG%s          X\n%s↻  %sRefresh%s            r\n%s?  %sHelp%s               ?\n%sq  %sQuit%s               q",
-		colorAccent, colorWhite, colorReset, colorAccent, colorWhite, colorReset,
-		colorAccent, colorWhite, colorReset, colorRed, colorRed, colorReset,
-		colorRed, colorRed, colorReset, colorAccent, colorWhite, colorReset,
-		colorAccent, colorWhite, colorReset, colorAccent, colorWhite, colorReset,
-	))
-	col.AddItem(panelFrame("SHORTCUTS", shortcuts), 10, 0, false)
+	shortcuts.SetText("[#5fd7ff]Tab[-] Next panel\n[#5fd7ff]Enter[-] Select\nP  Initialize PV\nG  Create VG\nA  Extend VG\nn  Create LV\nT  Thin pool\nt  Thin LV\ne  Extend\ns  Snapshot\nr  Refresh\n?  Help   q Quit")
+	col.AddItem(a.panelFrame("SHORTCUTS", shortcuts), 14, 0, false)
 
 	status := tview.NewTextView().SetDynamicColors(true)
 	a.statusView = status
-	col.AddItem(panelFrame("STATUS", status), 6, 0, false)
+	col.AddItem(a.panelFrame("STATUS", status), 6, 0, false)
 
 	summary := tview.NewTextView().SetDynamicColors(true)
 	a.summaryView = summary
-	col.AddItem(panelFrame("SUMMARY", summary), 0, 1, false)
+	col.AddItem(a.panelFrame("SUMMARY", summary), 0, 1, false)
 
 	return col
 }
@@ -341,7 +341,7 @@ func (a *App) buildMiddleColumn() tview.Primitive {
 	col := tview.NewFlex().SetDirection(tview.FlexRow)
 
 	table := tview.NewTable().SetSelectable(true, false).SetFixed(1, 0)
-	table.SetSelectedStyle(tcell.StyleDefault.Background(tcell.ColorDarkCyan).Foreground(tcell.ColorBlack))
+	table.SetSelectedStyle(tcell.StyleDefault.Background(tcell.ColorDarkCyan).Foreground(tcell.ColorWhite))
 	a.vgTable = table
 	table.SetSelectionChangedFunc(func(row, col int) {
 		if a.detailsView == nil {
@@ -353,12 +353,12 @@ func (a *App) buildMiddleColumn() tview.Primitive {
 			a.refreshDetails()
 		}
 	})
-	col.AddItem(panelFrame("VOLUME GROUPS", table), 0, 1, true)
+	col.AddItem(a.panelFrame("VOLUME GROUPS", table), 0, 1, true)
 
 	jobsList := tview.NewList().ShowSecondaryText(false)
 	jobsList.SetHighlightFullLine(true).SetSelectedBackgroundColor(tcell.ColorDarkSlateGray)
 	a.jobsView = jobsList
-	col.AddItem(panelFrame("JOBS", jobsList), 0, 1, false)
+	col.AddItem(a.panelFrame("JOBS", jobsList), 0, 1, false)
 
 	return col
 }
@@ -434,6 +434,7 @@ func (a *App) buildRightMiddleColumn() tview.Primitive {
 	pvHeader := tview.NewTextView().SetDynamicColors(true).SetText(fmt.Sprintf("%s─ Physical Volumes ─%s", colorAccent, colorReset))
 	detailsCol.AddItem(pvHeader, 1, 0, false)
 	pvTable := tview.NewTable().SetSelectable(true, false)
+	pvTable.SetSelectedStyle(tcell.StyleDefault.Background(tcell.ColorDarkCyan).Foreground(tcell.ColorWhite))
 	a.pvTable = pvTable
 	pvTable.SetSelectionChangedFunc(func(row, col int) {
 		if a.app.GetFocus() == pvTable { a.showPVDetails(row) }
@@ -444,7 +445,7 @@ func (a *App) buildRightMiddleColumn() tview.Primitive {
 	lvHeader := tview.NewTextView().SetDynamicColors(true).SetText(fmt.Sprintf("%s─ Logical Volumes ─%s", colorAccent, colorReset))
 	detailsCol.AddItem(lvHeader, 1, 0, false)
 	lvTable := tview.NewTable().SetSelectable(true, false).SetFixed(1, 0)
-	lvTable.SetSelectedStyle(tcell.StyleDefault.Background(tcell.ColorDarkSlateGray).Foreground(tcell.ColorWhite))
+	lvTable.SetSelectedStyle(tcell.StyleDefault.Background(tcell.ColorDarkCyan).Foreground(tcell.ColorWhite))
 	lvTable.SetSelectionChangedFunc(func(row, col int) {
 		if row-1 >= 0 {
 			a.lvIdx = row - 1
@@ -455,12 +456,12 @@ func (a *App) buildRightMiddleColumn() tview.Primitive {
 	a.lvTable = lvTable
 	detailsCol.AddItem(lvTable, 0, 1, false)
 
-	a.detailsFrame = panelFrame("DETAILS", detailsCol)
+	a.detailsFrame = a.panelFrame("DETAILS", detailsCol)
 	col.AddItem(a.detailsFrame, 0, 2, false)
 
 	logs := tview.NewTextView().SetDynamicColors(true)
 	a.logsView = logs
-	col.AddItem(panelFrame("LOGS", logs), 0, 1, false)
+	col.AddItem(a.panelFrame("LOGS", logs), 0, 1, false)
 
 	return col
 }
@@ -577,6 +578,7 @@ func (a *App) refreshDetails() {
 	}
 
 	a.refreshMeta()
+	a.updateActions("")
 	if a.app.GetFocus() == a.lvTable { a.showLVDetails() }
 	if a.app.GetFocus() == a.pvTable { row, _ := a.pvTable.GetSelection(); a.showPVDetails(row) }
 }
@@ -587,18 +589,13 @@ func (a *App) buildRightSidebar() tview.Primitive {
 	col := tview.NewFlex().SetDirection(tview.FlexRow)
 
 	actions := tview.NewTextView().SetDynamicColors(true)
-	actions.SetText(fmt.Sprintf(
-		"%sCREATE%s\n %s+%s  Create Logical Volume    n\n %s❄%s  Create Snapshot          s\n\n%sRESIZE%s\n %s↗%s  Extend Logical Volume    e\n\n%sMAINTENANCE%s\n %s◎%s  Check VG                 c\n %s↻%s  Rescan VGs               r\n\n%sDANGER ZONE%s\n %s⌫%s  Remove Logical Volume    x\n %s⌫%s  Remove Volume Group      X",
-		colorAccent, colorReset, colorGreen, colorReset, colorGreen, colorReset,
-		colorAccent, colorReset, colorGreen, colorReset,
-		colorAccent, colorReset, colorGreen, colorReset, colorGreen, colorReset,
-		colorRed, colorReset, colorRed, colorReset, colorRed, colorReset,
-	))
-	col.AddItem(panelFrame("ACTIONS", actions), 0, 2, false)
+	a.actionsView = actions
+
+	col.AddItem(a.panelFrame("ACTIONS", actions), 0, 2, false)
 
 	meta := tview.NewTextView().SetDynamicColors(true)
 	a.metaView = meta
-	col.AddItem(panelFrame("METADATA", meta), 0, 1, false)
+	col.AddItem(a.panelFrame("METADATA", meta), 0, 1, false)
 	return col
 }
 
@@ -908,6 +905,7 @@ func (a *App) showLVDetails() {
 	lv, ok := a.currentLV()
 	if !ok || a.metaView == nil { return }
 	a.detailsFrame.SetTitle(" DETAILS: " + tview.Escape(lv.Name) + " ")
+	a.updateActions("Logical Volumes")
 	a.detailsView.SetText(tview.Escape(fmt.Sprintf("Logical volume: %s\nVG: %s\nSize: %s\nFilesystem: %s\nMount: %s\nPath: %s\nPool: %s\nData: %s\nMetadata: %s", lv.Name, lv.VGName, model.HumanBytes(lv.SizeBytes), lv.FSType, lv.MountPoint, lv.Path, lv.Pool, lv.DataPercent, lv.MetadataPercent)))
 	a.metaView.SetText(tview.Escape(fmt.Sprintf("UUID: %s\nAttr: %s\nType: %s\nOrigin: %s", lv.UUID, lv.Attr, lv.SegmentType, lv.Origin)))
 }
@@ -917,6 +915,7 @@ func (a *App) showPVDetails(row int) {
 	if !ok || row < 0 || row >= len(vg.PVs) || a.metaView == nil { return }
 	pv := vg.PVs[row]
 	a.detailsFrame.SetTitle(" DETAILS: " + tview.Escape(pv.Name) + " ")
+	a.updateActions("Physical Volumes")
 	a.detailsView.SetText(tview.Escape(fmt.Sprintf("Physical volume: %s\nVG: %s\nSize: %s\nFree: %s\nStatus: %s", pv.Name, pv.VGName, model.HumanBytes(pv.SizeBytes), model.HumanBytes(pv.FreeBytes), pv.Status())))
 	a.metaView.SetText(tview.Escape(fmt.Sprintf("UUID: %s\nAttr: %s", pv.UUID, pv.Attr)))
 }
@@ -966,4 +965,41 @@ func (a *App) showStorageForm(kind string) {
 	form.AddButton("Cancel", func() { a.closeModal() })
 	form.SetBorder(true).SetTitle(" Storage management: "+kind+" (verify device!) ")
 	a.showModal(form, 72, 13)
+}
+
+func (a *App) clearPanelHighlights() {
+	for _, frame := range a.frames {
+		frame.SetBorderColor(borderColor).SetTitleColor(tcell.ColorSilver)
+	}
+	if a.pvTable != nil { a.pvTable.SetBorder(false) }
+	if a.lvTable != nil { a.lvTable.SetBorder(false) }
+}
+
+func (a *App) highlightPanel(widget tview.Primitive, label string) {
+	a.clearPanelHighlights()
+	frame := a.frames[widget]
+	if widget == a.lvTable || widget == a.pvTable { frame = a.detailsFrame }
+	if frame != nil { frame.SetBorderColor(tcell.ColorAqua).SetTitleColor(tcell.ColorAqua) }
+	if widget == a.lvTable { a.lvTable.SetBorder(true).SetBorderColor(tcell.ColorAqua); a.showLVDetails() }
+	if widget == a.pvTable { a.pvTable.SetBorder(true).SetBorderColor(tcell.ColorAqua); row, _ := a.pvTable.GetSelection(); a.showPVDetails(row) }
+	if widget == a.vgTable { a.refreshDetails() }
+	a.updateActions(label)
+}
+
+func (a *App) updateActions(label string) {
+	if a.actionsView == nil { return }
+	if a.readOnly || !lvm.IsRoot() {
+		a.actionsView.SetText("[yellow]READ ONLY[-]\n\nStorage changes disabled.\n\n[#6c7686]P/G/A  PV and VG\nn/T/t  Create volumes\ne/s    Extend / snapshot\nx/X    Remove[-]\n\n[white]r  Refresh\n?  Help[-]")
+		return
+	}
+	var actions string
+	switch label {
+	case "Logical Volumes":
+		actions = "[#5fd7ff]LOGICAL VOLUME[-]\ne  Extend LV / pool\ns  Snapshot\n[red]x  Remove LV[-]"
+	case "Physical Volumes":
+		actions = "[#5fd7ff]PHYSICAL VOLUME[-]\nP  Initialize blank PV\nA  Add PV to VG"
+	default:
+		actions = "[#5fd7ff]STORAGE[-]\nP  Initialize PV\nG  Create VG\nA  Extend VG\nn  Create LV\nT  Create thin pool\nt  Create thin LV\nc  Check VG\n[red]X  Remove empty VG[-]"
+	}
+	a.actionsView.SetText(actions + "\n\n[#5fd7ff]GENERAL[-]\nr  Refresh\n?  Help")
 }
