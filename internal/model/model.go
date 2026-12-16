@@ -28,6 +28,7 @@ type LogicalVolume struct {
 	FSUsed     float64
 	FSSize     float64
 	HasFSInfo  bool
+	Pool, SegmentType, Origin, DataPercent, MetadataPercent string
 }
 
 // VolumeGroup mirrors a row from `vgs`, with attached PVs/LVs.
@@ -50,8 +51,8 @@ type VolumeGroup struct {
 
 // Status derives a Healthy/Warning/Critical label from vg_attr and free space.
 func (vg VolumeGroup) Status() string {
-	// 'p' in vg_attr[1] position means one or more PVs are missing (partial VG).
-	if len(vg.Attr) > 1 && vg.Attr[1] == 'p' {
+	// 'p' in vg_attr[3] position means one or more PVs are missing (partial VG).
+	if len(vg.Attr) > 3 && vg.Attr[3] == 'p' {
 		return "Critical"
 	}
 	if vg.SizeBytes > 0 {
@@ -133,4 +134,13 @@ func CapacityBar(percent float64, width int) string {
 		}
 	}
 	return fmt.Sprintf("%s %5.1f%%", bar, displayPct)
+}
+
+// Status reports known LVM flags, not physical disk health.
+func (pv PhysicalVolume) Status() string {
+	if len(pv.Attr) < 3 { return "Unknown" }
+	if pv.Attr[2] == 'm' { return "Missing" }
+	if pv.Attr[1] == 'x' { return "Exported" }
+	if pv.Attr[0] != 'a' { return "Not allocatable" }
+	return "Allocatable"
 }
