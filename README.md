@@ -3,7 +3,7 @@
 This talks to your actual system LVM via `vgs`, `pvs`, `lvs`, and `lsblk`, and its action keys run
 real, mutating `lvm2` commands (`lvcreate`, `lvextend`, `lvremove`, `vgremove`, snapshots). There is
 no mock/demo data in this version.
-<img width="1724" height="870" alt="lvm-tui" src="https://github.com/user-attachments/assets/44bc76a7-0484-4da8-84b0-0b6d3662d440" />
+<img width="1920" height="1038" alt="a4a97c28-e47f-451d-aae7-2b753361bcf7" src="https://github.com/user-attachments/assets/629d5e82-ef78-4474-9f34-a183607abe40" />
 
 ## Project structure
 
