@@ -6,6 +6,7 @@ package ui
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -74,6 +75,7 @@ func (a *App) Run() error {
 	a.pages = tview.NewPages().AddPage("main", root, true, true)
 
 	a.app.SetInputCapture(a.globalKeys)
+	a.app.SetBeforeDrawFunc(func(screen tcell.Screen) bool { a.syncFocus(); return false })
 
 	initialFocus := tview.Primitive(a.vgTable)
 	return a.app.SetRoot(a.pages, true).EnableMouse(true).SetFocus(initialFocus).Run()
@@ -180,7 +182,7 @@ func (a *App) buildLayout() tview.Primitive {
 		label := panel.label
 		widget := panel.widget
 		panel.widget.SetFocusFunc(func() { a.refreshFooter(label); a.highlightPanel(widget, label) })
-		panel.widget.SetBlurFunc(func() { a.refreshFooter("—"); a.clearPanelHighlights() })
+		panel.widget.SetBlurFunc(func() {})
 	}
 	return root
 }
@@ -228,6 +230,7 @@ func (a *App) refreshFooter(focus string) {
 		{"n", "New LV"}, {"e", "Extend LV"}, {"s", "Snapshot"}, {"x", "Remove LV"},
 		{"X", "Remove VG"}, {"q", "Quit"},
 	}
+	if a.readOnly || !lvm.IsRoot() { hints = [][2]string{{"Enter", "Select"}, {"r", "Refresh"}, {"q", "Quit"}} }
 	s := ""
 	for i, h := range hints {
 		if i > 0 {
@@ -285,6 +288,7 @@ func (a *App) buildLeftSidebar() tview.Primitive {
 
 	shortcuts := tview.NewTextView().SetDynamicColors(true)
 	shortcuts.SetText("[#5fd7ff]Tab[-] Next panel\n[#5fd7ff]Enter[-] Select\nP  Initialize PV\nG  Create VG\nA  Extend VG\nn  Create LV\nT  Thin pool\nt  Thin LV\ne  Extend\ns  Snapshot\nr  Refresh\n?  Help   q Quit")
+	if a.readOnly || !lvm.IsRoot() { shortcuts.SetText("Tab  Next panel\nShift+Tab  Previous\nEnter  Select\n↑/↓  Move\nr  Refresh\n?  Help\nq  Quit") }
 	col.AddItem(a.panelFrame("SHORTCUTS", shortcuts), 14, 0, false)
 
 	status := tview.NewTextView().SetDynamicColors(true)
@@ -329,7 +333,7 @@ func (a *App) refreshSummary() {
 		freePct = totalFree / totalSize * 100
 	}
 	a.summaryView.SetText(fmt.Sprintf(
-		"VGs           %d\nLVs           %d\nPVs           %d\n\nTotal Size    %s\nUsed          %s (%.1f%%)\nFree          %s (%.1f%%)",
+		"VGs           %d\nLVs           %d\nPVs           %d\n\nTotal Size\n  %s\nAllocated\n  %s\n  %.1f%%\nFree\n  %s\n  %.1f%%",
 		len(a.vgs), lvCount, pvCount,
 		model.HumanBytes(totalSize), model.HumanBytes(used), usedPct, model.HumanBytes(totalFree), freePct,
 	))
@@ -610,7 +614,7 @@ func (a *App) refreshMeta() {
 		tags = "-"
 	}
 	a.metaView.SetText(fmt.Sprintf(
-		"%sName%s     %s\n%sUUID%s     %s\n%sAttr%s     %s\n%sPV Count%s %d\n%sLV Count%s %d\n%sSnaps%s    %d\n%sTags%s     %s",
+		"%sName%s     %s\n%sUUID%s\n%s\n%sAttr%s     %s\n%sPV Count%s %d\n%sLV Count%s %d\n%sSnaps%s    %d\n%sTags%s     %s",
 		colorMuted, colorReset, vg.Name,
 		colorMuted, colorReset, vg.UUID,
 		colorMuted, colorReset, vg.Attr,
@@ -693,6 +697,7 @@ func (a *App) globalKeys(event *tcell.EventKey) *tcell.EventKey {
 		a.cycleFocus(true)
 		return nil
 	}
+	if (a.readOnly || !lvm.IsRoot()) && strings.ContainsRune("PGAtTnesxXc", event.Rune()) { return nil }
 	switch event.Rune() {
 	case 'q':
 		if a.busy { return nil }
@@ -906,8 +911,18 @@ func (a *App) showLVDetails() {
 	if !ok || a.metaView == nil { return }
 	a.detailsFrame.SetTitle(" DETAILS: " + tview.Escape(lv.Name) + " ")
 	a.updateActions("Logical Volumes")
-	a.detailsView.SetText(tview.Escape(fmt.Sprintf("Logical volume: %s\nVG: %s\nSize: %s\nFilesystem: %s\nMount: %s\nPath: %s\nPool: %s\nData: %s\nMetadata: %s", lv.Name, lv.VGName, model.HumanBytes(lv.SizeBytes), lv.FSType, lv.MountPoint, lv.Path, lv.Pool, lv.DataPercent, lv.MetadataPercent)))
-	a.metaView.SetText(tview.Escape(fmt.Sprintf("UUID: %s\nAttr: %s\nType: %s\nOrigin: %s", lv.UUID, lv.Attr, lv.SegmentType, lv.Origin)))
+	field := func(label, value string) string { if value == "" { value = "—" }; return colorMuted + label + colorReset + "  " + tview.Escape(value) }
+	lines := []string{field("Volume", lv.Name), field("VG", lv.VGName), field("Capacity", model.HumanBytes(lv.SizeBytes)), field("Filesystem", lv.FSType), field("Mount", lv.MountPoint), field("Path", lv.Path)}
+	if lv.FSType == "swap" { lines = append(lines, field("Usage", "Swap space (not filesystem usage)")) } else if lv.HasFSInfo && lv.FSSize > 0 {
+		lines = append(lines, field("FS used", model.HumanBytes(lv.FSUsed)+" / "+model.HumanBytes(lv.FSSize)), model.CapacityBar(100*lv.FSUsed/lv.FSSize, 24))
+	}
+	if lv.Pool != "" { lines = append(lines, field("Pool", lv.Pool)) }
+	if lv.DataPercent != "" { lines = append(lines, field("Data usage", lv.DataPercent+"%")) }
+	if lv.MetadataPercent != "" { lines = append(lines, field("Metadata usage", lv.MetadataPercent+"%")) }
+	a.detailsView.SetText(strings.Join(lines, "\n"))
+	meta := []string{colorMuted+"UUID"+colorReset+"\n"+tview.Escape(lv.UUID), field("Attr", lv.Attr), field("Type", lv.SegmentType)}
+	if lv.Origin != "" { meta = append(meta, field("Origin", lv.Origin)) }
+	a.metaView.SetText(strings.Join(meta, "\n"))
 }
 
 func (a *App) showPVDetails(row int) {
@@ -968,20 +983,13 @@ func (a *App) showStorageForm(kind string) {
 }
 
 func (a *App) clearPanelHighlights() {
-	for _, frame := range a.frames {
-		frame.SetBorderColor(borderColor).SetTitleColor(tcell.ColorSilver)
-	}
-	if a.pvTable != nil { a.pvTable.SetBorder(false) }
-	if a.lvTable != nil { a.lvTable.SetBorder(false) }
+	for _, frame := range a.frames { frame.SetBorderColor(borderColor).SetTitleColor(tcell.ColorSilver) }
 }
 
 func (a *App) highlightPanel(widget tview.Primitive, label string) {
-	a.clearPanelHighlights()
-	frame := a.frames[widget]
-	if widget == a.lvTable || widget == a.pvTable { frame = a.detailsFrame }
-	if frame != nil { frame.SetBorderColor(tcell.ColorAqua).SetTitleColor(tcell.ColorAqua) }
-	if widget == a.lvTable { a.lvTable.SetBorder(true).SetBorderColor(tcell.ColorAqua); a.showLVDetails() }
-	if widget == a.pvTable { a.pvTable.SetBorder(true).SetBorderColor(tcell.ColorAqua); row, _ := a.pvTable.GetSelection(); a.showPVDetails(row) }
+	a.syncFocus()
+	if widget == a.lvTable { a.showLVDetails() }
+	if widget == a.pvTable { row, _ := a.pvTable.GetSelection(); a.showPVDetails(row) }
 	if widget == a.vgTable { a.refreshDetails() }
 	a.updateActions(label)
 }
@@ -1002,4 +1010,33 @@ func (a *App) updateActions(label string) {
 		actions = "[#5fd7ff]STORAGE[-]\nP  Initialize PV\nG  Create VG\nA  Extend VG\nn  Create LV\nT  Create thin pool\nt  Create thin LV\nc  Check VG\n[red]X  Remove empty VG[-]"
 	}
 	a.actionsView.SetText(actions + "\n\n[#5fd7ff]GENERAL[-]\nr  Refresh\n?  Help")
+}
+
+func (a *App) syncFocus() {
+	if a.pages == nil || a.footerView == nil { return }
+	if name, _ := a.pages.GetFrontPage(); name != "main" { return }
+	focus := a.app.GetFocus()
+	a.clearPanelHighlights()
+	active := tcell.StyleDefault.Background(tcell.ColorDarkCyan).Foreground(tcell.ColorWhite)
+	inactive := tcell.StyleDefault.Background(tcell.ColorDarkSlateGray).Foreground(tcell.ColorSilver)
+	for _, table := range []*tview.Table{a.vgTable, a.lvTable, a.pvTable} {
+		if table == nil { continue }
+		style := inactive
+		if focus == table { style = active }
+		table.SetSelectedStyle(style)
+	}
+	for _, list := range []*tview.List{a.navList, a.jobsView} {
+		if list == nil { continue }
+		bg := tcell.ColorDarkSlateGray
+		if focus == list { bg = tcell.ColorDarkCyan }
+		list.SetSelectedBackgroundColor(bg).SetSelectedTextColor(tcell.ColorWhite)
+	}
+	for _, panel := range a.focusPanels() {
+		if focus != panel.widget { continue }
+		frame := a.frames[focus]
+		if focus == a.lvTable || focus == a.pvTable { frame = a.detailsFrame }
+		if frame != nil { frame.SetBorderColor(tcell.ColorAqua).SetTitleColor(tcell.ColorAqua) }
+		a.refreshFooter(panel.label)
+		return
+	}
 }
