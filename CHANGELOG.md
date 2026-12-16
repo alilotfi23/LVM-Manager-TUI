@@ -1,3 +1,10 @@
+## [1.2.2](https://github.com/alilotfi23/LVM-Manager-TUI/compare/v1.2.1...v1.2.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* avoid application lock reentry during screen rendering ([aa598c0](https://github.com/alilotfi23/LVM-Manager-TUI/commit/aa598c0c3dc6cdbd8c687bc0b9391148b13193ce))
+
 ## [1.2.1](https://github.com/alilotfi23/LVM-Manager-TUI/compare/v1.2.0...v1.2.1) (2026-12-16)
 
 
