@@ -96,7 +96,7 @@ func TestVolumeGroupStatus(t *testing.T) {
 		},
 		{
 			name: "critical: partial flag set, even with lots of free space",
-			vg:   VolumeGroup{Attr: "wp--n-", SizeBytes: 1000, FreeBytes: 900},
+			vg:   VolumeGroup{Attr: "wz-pn-", SizeBytes: 1000, FreeBytes: 900},
 			want: "Critical",
 		},
 		{
