@@ -1,3 +1,10 @@
+## [1.2.1](https://github.com/alilotfi23/LVM-Manager-TUI/compare/v1.2.0...v1.2.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* stabilize focus rendering and refine contextual storage details ([7ba9180](https://github.com/alilotfi23/LVM-Manager-TUI/commit/7ba918096504669ca6ae0051faa7ba478b65c9c5))
+
 # [1.2.0](https://github.com/alilotfi23/LVM-Manager-TUI/compare/v1.1.0...v1.2.0) (2026-12-16)
 
 
