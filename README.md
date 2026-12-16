@@ -1,4 +1,4 @@
-# LVM Manager TUI (real, live LVM data)
+# LVM Manager TUI
 
 This talks to your actual system LVM via `vgs`, `pvs`, `lvs`, and `lsblk`, and its action keys run
 real, mutating `lvm2` commands (`lvcreate`, `lvextend`, `lvremove`, `vgremove`, snapshots). There is
@@ -49,15 +49,16 @@ focused, relevant API instead of one 700-line file's worth of unrelated exported
 
 ## Requirements
 
-- Linux with `lvm2` installed (`vgs`/`pvs`/`lvs`/`lvcreate`/etc. on PATH)
+- Linux with `util-linux` (`lsblk`) and `lvm2` installed (`vgs`/`pvs`/`lvs`/`lvcreate`/etc. on PATH)
 - **Root privileges** — LVM metadata and device nodes require this. Run with `sudo`.
 - Go 1.21+ to build
 
 ## Build & run
 
 ```bash
-cd lvm-tui
-go mod tidy
+git clone https://github.com/alilotfi23/LVM-Manager-TUI.git
+cd LVM-Manager-TUI
+go mod download
 go build -o lvmtui ./cmd/lvmtui
 sudo ./lvmtui
 ```
@@ -88,7 +89,7 @@ or modify host devices.
 - **Tab / Shift+Tab** — move forward / backward through Navigation, Volume Groups,
   Physical Volumes, Logical Volumes, Jobs, and Logs. The cycle wraps at either end.
 - **↑/↓** — move within the focused table or list, or scroll the focused panel.
-- The footer shows the active panel. Forms and confirmation dialogs retain their own
+- The footer shows the active panel. Enter opens the selected navigation item. Active panels and selected rows use distinct highlight colors; navigation follows panel focus. Selecting a PV or LV updates Details and Metadata. Forms and confirmation dialogs retain their own
   keyboard navigation, and closing a dialog restores the previous focus.
 
 ## What's real here
@@ -99,11 +100,10 @@ or modify host devices.
   matched to each LV by resolving its device-mapper symlink (e.g. `/dev/vg_system/root`) down to
   its kernel device name (e.g. `dm-0`).
 - **VG status (Healthy/Warning/Critical)** — computed from `vg_attr` (a `p` flag means a PV is
-  missing → Critical) and free-space percentage (<10% free → Warning), same thresholds as your
-  screenshot.
+  missing → Critical) and free-space percentage (<10% free → Warning), with the partial flag in the fourth position of `vg_attr`.
 - **Actions** (`n`/`e`/`s`/`x`/`X`/`c`) run real commands via `os/exec` (`internal/lvm/actions.go`):
   - `n` — Create LV: `lvcreate -y -n <name> -L <size> <vg>`
-  - `e` — Extend LV: `lvextend -r -L +<size> <lvpath>` (`-r` grows the filesystem online)
+  - `e` — Extend LV: `lvextend -r -L +<size> <lvpath>` (`-r` requests filesystem resizing where supported)
   - `s` — Snapshot: `lvcreate -y -s -n <name> -L <size> <lvpath>`
   - `x` — Remove LV (confirmation required): `lvremove -y <lvpath>`
   - `X` — Remove VG (confirmation required): `vgremove -y <vg>`
@@ -157,9 +157,8 @@ percentages over 100%, but printed the raw (uncapped) percentage text — e.g. `
   the UI — straightforward to add a form for them the same way Create/Extend/Snapshot are done in
   `internal/ui/app.go`.
 - Destructive actions (`x`, `X`) require an explicit "Confirm" click/press in a modal first.
-- I don't have a real LVM system in my own environment, so while the read-path parsing and the
-  exact arguments of every mutating command are verified by the test suite, I haven't run this
-  end-to-end against real disks. Try it on a disposable VG before trusting it with real data.
+- Unassigned PVs are not yet shown as independent entries in the VG-centric interface.
+- Jobs and logs are session-local. Use a disposable VG before trusting the application with real data.
 
 
 ## Extended storage management
@@ -188,4 +187,13 @@ Mutating actions are blocked in read-only mode, without root privileges, after a
 
 ### Release verification
 
-Run `go test -race ./...`, `go vet ./...` and `go build ./cmd/lvmtui`. Before using on production storage, test navigation, classic volumes, thin pool creation and growth, thin snapshots, and device initialization on disposable VM disks. Real-device integration testing is still required. Pool deletion, snapshot merge, filesystem formatting and shrink workflows are not supported by the new UI.
+Run `go test -race ./...`, `go vet ./...` and `go build ./cmd/lvmtui`. Before using on production storage, test navigation, classic volumes, thin pool creation and growth, thin snapshots, and device initialization on disposable VM disks. Manual Linux testing on a file-backed 8 GiB loop device confirmed PV initialization, VG creation, classic LV creation, and cleanup. The maintainer reported the remaining tested operations worked, but individual thin-provisioning results were not recorded here. Automated real-LVM integration testing and verification of subsequent commits are still required. Pool deletion, snapshot merge, filesystem formatting and shrink workflows are not supported by the new UI.
+
+## Roadmap
+
+- Show unassigned PVs independently and improve device selection.
+- Refine focus colors, layout at small terminal sizes, and context-sensitive actions.
+- Add regression tests for reactive Details/Metadata and simulated terminal rendering.
+- Add automated disposable-device integration tests for classic and thin LVM, including failure paths.
+- Expand safe storage workflows (PV removal, VG migration, snapshot merge, filesystem management).
+- Publish updated release notes and verify packaged binaries; expand architecture coverage.
