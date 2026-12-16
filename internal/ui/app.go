@@ -255,6 +255,13 @@ func (a *App) buildLeftSidebar() tview.Primitive {
 	for _, it := range items {
 		nav.AddItem(" "+it, "", 0, nil)
 	}
+	nav.SetSelectedFunc(func(index int, _, _ string, _ rune) {
+		panels := []tview.Primitive{a.vgTable, a.vgTable, a.lvTable, a.pvTable, a.jobsView, a.logsView}
+		if index >= 0 && index < len(panels) {
+			a.app.SetFocus(panels[index])
+			if index == 0 || index == 1 { a.refreshDetails() }
+		}
+	})
 	nav.SetCurrentItem(1)
 	a.navList = nav
 	col.AddItem(panelFrame("NAVIGATION", nav), 9, 0, false)
@@ -415,8 +422,12 @@ func (a *App) buildRightMiddleColumn() tview.Primitive {
 
 	pvHeader := tview.NewTextView().SetDynamicColors(true).SetText(fmt.Sprintf("%s─ Physical Volumes ─%s", colorAccent, colorReset))
 	detailsCol.AddItem(pvHeader, 1, 0, false)
-	pvTable := tview.NewTable()
+	pvTable := tview.NewTable().SetSelectable(true, false)
 	a.pvTable = pvTable
+	pvTable.SetSelectionChangedFunc(func(row, col int) {
+		if a.app.GetFocus() == pvTable { a.showPVDetails(row) }
+	})
+	pvTable.SetSelectedFunc(func(row, col int) { a.showPVDetails(row) })
 	detailsCol.AddItem(pvTable, 4, 0, false)
 
 	lvHeader := tview.NewTextView().SetDynamicColors(true).SetText(fmt.Sprintf("%s─ Logical Volumes ─%s", colorAccent, colorReset))
@@ -426,8 +437,10 @@ func (a *App) buildRightMiddleColumn() tview.Primitive {
 	lvTable.SetSelectionChangedFunc(func(row, col int) {
 		if row-1 >= 0 {
 			a.lvIdx = row - 1
+			if a.app.GetFocus() == lvTable { a.showLVDetails() }
 		}
 	})
+	lvTable.SetSelectedFunc(func(row, col int) { a.showLVDetails() })
 	a.lvTable = lvTable
 	detailsCol.AddItem(lvTable, 0, 1, false)
 
@@ -514,7 +527,7 @@ func (a *App) refreshDetails() {
 		a.pvTable.SetCell(i, 0, tview.NewTableCell(fmt.Sprintf("%s⚡%s %s", colorAccent, colorReset, pv.Name)))
 		a.pvTable.SetCell(i, 1, tview.NewTableCell(model.HumanBytes(pv.SizeBytes)))
 		a.pvTable.SetCell(i, 2, tview.NewTableCell(pv.Attr))
-		a.pvTable.SetCell(i, 3, tview.NewTableCell(fmt.Sprintf("%s%s%s", colorGreen, "Healthy", colorReset)))
+		a.pvTable.SetCell(i, 3, tview.NewTableCell(pv.Status()))
 	}
 	if len(vg.PVs) == 0 {
 		a.pvTable.SetCell(0, 0, tview.NewTableCell(fmt.Sprintf("%s(no physical volumes)%s", colorMuted, colorReset)))
@@ -553,6 +566,8 @@ func (a *App) refreshDetails() {
 	}
 
 	a.refreshMeta()
+	if a.app.GetFocus() == a.lvTable { a.showLVDetails() }
+	if a.app.GetFocus() == a.pvTable { row, _ := a.pvTable.GetSelection(); a.showPVDetails(row) }
 }
 
 // ---------- RIGHT SIDEBAR: Actions + Metadata ----------
@@ -645,6 +660,7 @@ func (a *App) cycleFocus(reverse bool) {
 				next = (i - 1 + len(panels)) % len(panels)
 			}
 			a.app.SetFocus(panels[next].widget)
+			a.refreshDetails()
 			return
 		}
 	}
@@ -855,4 +871,21 @@ func (a *App) showRemoveVGConfirm() {
 			return lvm.RemoveVG(vg.Name)
 		})
 	})
+}
+
+func (a *App) showLVDetails() {
+	lv, ok := a.currentLV()
+	if !ok || a.metaView == nil { return }
+	a.detailsFrame.SetTitle(" DETAILS: " + tview.Escape(lv.Name) + " ")
+	a.detailsView.SetText(tview.Escape(fmt.Sprintf("Logical volume: %s\nVG: %s\nSize: %s\nFilesystem: %s\nMount: %s\nPath: %s\nPool: %s\nData: %s\nMetadata: %s", lv.Name, lv.VGName, model.HumanBytes(lv.SizeBytes), lv.FSType, lv.MountPoint, lv.Path, lv.Pool, lv.DataPercent, lv.MetadataPercent)))
+	a.metaView.SetText(tview.Escape(fmt.Sprintf("UUID: %s\nAttr: %s\nType: %s\nOrigin: %s", lv.UUID, lv.Attr, lv.SegmentType, lv.Origin)))
+}
+
+func (a *App) showPVDetails(row int) {
+	vg, ok := a.currentVG()
+	if !ok || row < 0 || row >= len(vg.PVs) || a.metaView == nil { return }
+	pv := vg.PVs[row]
+	a.detailsFrame.SetTitle(" DETAILS: " + tview.Escape(pv.Name) + " ")
+	a.detailsView.SetText(tview.Escape(fmt.Sprintf("Physical volume: %s\nVG: %s\nSize: %s\nFree: %s\nStatus: %s", pv.Name, pv.VGName, model.HumanBytes(pv.SizeBytes), model.HumanBytes(pv.FreeBytes), pv.Status())))
+	a.metaView.SetText(tview.Escape(fmt.Sprintf("UUID: %s\nAttr: %s", pv.UUID, pv.Attr)))
 }
