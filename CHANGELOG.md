@@ -1,3 +1,17 @@
+# [1.2.0](https://github.com/alilotfi23/LVM-Manager-TUI/compare/v1.1.0...v1.2.0) (2026-12-16)
+
+
+### Bug Fixes
+
+* deduplicate segmented logical volumes by UUID ([9fca6cc](https://github.com/alilotfi23/LVM-Manager-TUI/commit/9fca6cc1f6f56e8d6963619cb562a2c3d544839f))
+* label binary capacity units accurately ([16e6fc2](https://github.com/alilotfi23/LVM-Manager-TUI/commit/16e6fc20ba4ebc02a52a142b07a95c7fe97dba43))
+* label binary capacity units accurately ([81d2bb7](https://github.com/alilotfi23/LVM-Manager-TUI/commit/81d2bb744f67f10aa191418e56fb4c978ca8f782))
+
+
+### Features
+
+* highlight focused panels and show contextual actions ([7045dfe](https://github.com/alilotfi23/LVM-Manager-TUI/commit/7045dfe0d7c218c7ce5cd914d85f4d0ca84fe150))
+
 # [1.1.0](https://github.com/alilotfi23/LVM-Manager-TUI/compare/v1.0.0...v1.1.0) (2026-12-16)
 
 
