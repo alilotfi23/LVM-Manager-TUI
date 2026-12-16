@@ -179,7 +179,7 @@ func LoadVolumeGroups() ([]model.VolumeGroup, error) {
 	}
 
 	lvRows, err := runReport("lvs", []string{
-		"lv_name", "vg_name", "lv_uuid", "lv_attr", "lv_size", "lv_path",
+		"lv_name", "vg_name", "lv_uuid", "lv_attr", "lv_size", "lv_path", "pool_lv", "segtype", "origin", "data_percent", "metadata_percent",
 	})
 	if err != nil {
 		return nil, err
@@ -195,6 +195,7 @@ func LoadVolumeGroups() ([]model.VolumeGroup, error) {
 			Attr:      r["lv_attr"],
 			SizeBytes: parseFloat(r["lv_size"]),
 			Path:      r["lv_path"],
+			Pool: r["pool_lv"], SegmentType: r["segtype"], Origin: r["origin"], DataPercent: r["data_percent"], MetadataPercent: r["metadata_percent"],
 		}
 		if fsErr == nil && lv.Path != "" {
 			if kname, err := resolveKName(lv.Path); err == nil {
