@@ -160,3 +160,32 @@ percentages over 100%, but printed the raw (uncapped) percentage text — e.g. `
 - I don't have a real LVM system in my own environment, so while the read-path parsing and the
   exact arguments of every mutating command are verified by the test suite, I haven't run this
   end-to-end against real disks. Try it on a disposable VG before trusting it with real data.
+
+
+## Extended storage management
+
+| Key | Action |
+| --- | --- |
+| Enter | Open the selected navigation panel |
+| Tab / Shift+Tab | Cycle panels |
+| P | Initialize a blank block device as a PV |
+| G | Create a VG using an unassigned PV |
+| A | Add an unassigned PV to the selected VG |
+| T | Create a thin pool |
+| t | Create a thin LV in an existing pool |
+| e | Grow the selected LV or thin pool |
+| s | Create a classic or thin snapshot |
+
+Select a PV or LV to inspect its attributes and metadata. Thin volumes report their pool, origin, data usage and metadata usage where available. PV status reflects LVM allocation flags, not SMART disk health.
+
+### Read-only inspection
+
+```sh
+sudo env LVMTUI_READ_ONLY=1 ./lvmtui
+```
+
+Mutating actions are blocked in read-only mode, without root privileges, after a failed state load, or while another job is running. PV initialization refuses existing signatures; VG creation and expansion require an unassigned PV. These checks are not a substitute for backups or device verification.
+
+### Release verification
+
+Run `go test -race ./...`, `go vet ./...` and `go build ./cmd/lvmtui`. Before using on production storage, test navigation, classic volumes, thin pool creation and growth, thin snapshots, and device initialization on disposable VM disks. Real-device integration testing is still required. Pool deletion, snapshot merge, filesystem formatting and shrink workflows are not supported by the new UI.
