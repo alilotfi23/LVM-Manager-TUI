@@ -76,8 +76,8 @@ type lsblkEntry struct {
 	KName      string       `json:"kname"`
 	FSType     string       `json:"fstype"`
 	MountPoint string       `json:"mountpoint"`
-	FSUsed     string       `json:"fsused"`
-	FSSize     string       `json:"fssize"`
+	FSUsed     flexibleNumber       `json:"fsused"`
+	FSSize     flexibleNumber       `json:"fssize"`
 	Children   []lsblkEntry `json:"children"`
 }
 
@@ -202,9 +202,9 @@ func LoadVolumeGroups() ([]model.VolumeGroup, error) {
 				if entry, ok := fsInfo[kname]; ok {
 					lv.FSType = entry.FSType
 					lv.MountPoint = entry.MountPoint
-					lv.FSUsed = parseFloat(entry.FSUsed)
-					lv.FSSize = parseFloat(entry.FSSize)
-					lv.HasFSInfo = true
+					lv.FSUsed = parseFloat(string(entry.FSUsed))
+					lv.FSSize = parseFloat(string(entry.FSSize))
+					lv.HasFSInfo = entry.FSSize != "" && entry.FSUsed != "" && lv.FSSize > 0
 				}
 			}
 		}
@@ -218,4 +218,17 @@ func LoadVolumeGroups() ([]model.VolumeGroup, error) {
 		vgs = append(vgs, *vgByName[name])
 	}
 	return vgs, nil
+}
+
+type flexibleNumber string
+
+func (n *flexibleNumber) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" { *n = ""; return nil }
+	var s string
+	if len(b) > 0 && b[0] == '"' {
+		if err := json.Unmarshal(b, &s); err != nil { return err }
+	} else { s = string(b) }
+	if s != "" { if _, err := strconv.ParseFloat(s, 64); err != nil { return err } }
+	*n = flexibleNumber(s)
+	return nil
 }
